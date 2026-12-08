@@ -1,0 +1,961 @@
+
+
+<!--
+Historique des prompts :
+
+Prompt 1 :
+ecris un programme python qui lit tous les fichiers .gpx du repertoire d'execution où se trouve le source de ce programme.
+il affiche sur un graphe montrant le temps en abcsisse et la distance en ordonnée.
+il utilise la librairie tcl/tk
+les traces gpx sont affichées sur ce graphe : en exploitant l'information de position , la distance parcourue à l'instant t est calculée pour fournir la valeur en ordonnée, la date t fournit la valeur en abcsisse.
+Optionnellement ( checkbox), le programme ignore les sections où la vitesse semble nulle, la durée de ces arrêts est alors ignorée.
+en commentaire, au debut du programme, ce prompt est inséré
+un libellé associé à chaque trace est ajouté au graphe
+
+Prompt 2 :
+ça ne marche pas : l'affichage des traces est un tracé vertical. il semble que le calcul ou l'affichage des dates ne marche pas'
+
+Prompt 3 :
+en effet, j'avais oublié de te dire de prendre le début de chaque trace comme t0 pour chacune.
+Quand le bouton ignore 'ignore les segments a vitesse nulle' est coché, affiche la durée totale des arrêts
+Aussi, ajoute un bouton par trace pour activer leur affichage
+
+Prompt 4 :
+Jes boutons associés aux traces doivent être de la même couleur que les courbes.
+Quand la souris passe au dessus d'une courbe, la vitesse correpondant à cette trace à ce moment est affichée.
+
+Prompt 5 :
+dans le commentaire, je veux tous les prompts
+
+Prompt 6 :
+je veux le même programme a mettre sur le web, exécuté dans un browser.
+les traces gpx sont transmises par glisser/déposer
+-->
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Visualiseur de traces GPX — Distance en fonction du temps</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --panel: #ffffff;
+      --border: #d8dee6;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --accent: #2563eb;
+      --danger: #b22222;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    /* Barre supérieure */
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .controls-left {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 20px;
+    }
+
+    .checkbox-arrets {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 500;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .checkbox-arrets input {
+      width: 16px;
+      height: 16px;
+      cursor: pointer;
+    }
+
+    #lbl-duree-arrets {
+      font-weight: 700;
+      color: var(--danger);
+      font-size: 0.95rem;
+    }
+
+    #lbl-compteur {
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    /* Conteneur principal */
+    main {
+      flex: 1;
+      display: flex;
+      gap: 14px;
+      padding: 14px;
+      min-height: 0;
+    }
+
+    /* Panneau latéral */
+    aside {
+      width: 310px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      padding: 12px;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+
+    /* Zone glisser-déposer */
+    #drop-zone {
+      border: 2px dashed #93c5fd;
+      background: #eff6ff;
+      border-radius: 8px;
+      padding: 16px 12px;
+      text-align: center;
+      color: #1e40af;
+      font-size: 0.9rem;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    #drop-zone.dragover {
+      border-color: var(--accent);
+      background: #dbeafe;
+      transform: scale(1.01);
+    }
+
+    #drop-zone strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 0.95rem;
+    }
+
+    .global-actions {
+      display: flex;
+      gap: 6px;
+    }
+
+    .global-actions button {
+      flex: 1;
+      padding: 6px 8px;
+      border: 1px solid var(--border);
+      background: #f9fafb;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 0.82rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .global-actions button:hover {
+      background: #eef2f7;
+    }
+
+    #liste-traces {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-right: 4px;
+    }
+
+    .trace-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid #eef0f4;
+      background: #fafbfc;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .trace-item:hover {
+      background: #f1f5f9;
+    }
+
+    .pastille {
+      width: 14px;
+      height: 14px;
+      border-radius: 3px;
+      flex-shrink: 0;
+    }
+
+    .trace-item input[type="checkbox"] {
+      cursor: pointer;
+    }
+
+    .trace-label {
+      font-size: 0.86rem;
+      font-weight: 700;
+      line-height: 1.25;
+      word-break: break-word;
+      flex: 1;
+    }
+
+    .btn-suppr {
+      background: none;
+      border: none;
+      color: #9ca3af;
+      font-size: 1rem;
+      cursor: pointer;
+      padding: 0 4px;
+    }
+
+    .btn-suppr:hover {
+      color: var(--danger);
+    }
+
+    /* Zone graphique */
+    .graph-container {
+      flex: 1;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+    }
+
+    #graph-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* Infobulle flottante */
+    #tooltip {
+      position: absolute;
+      pointer-events: none;
+      background: rgba(255, 255, 240, 0.96);
+      border: 2px solid #333;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 0.85rem;
+      line-height: 1.4;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+      display: none;
+      z-index: 20;
+      white-space: nowrap;
+    }
+
+    /* Superposition glisser-déposer pleine page */
+    #overlay-drop {
+      position: fixed;
+      inset: 0;
+      background: rgba(37, 99, 235, 0.14);
+      border: 4px dashed var(--accent);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      pointer-events: none;
+    }
+
+    #overlay-drop span {
+      background: #ffffff;
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 1.2rem;
+      padding: 16px 28px;
+      border-radius: 10px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="overlay-drop"><span>Déposez vos fichiers .gpx ici</span></div>
+
+  <header>
+    <div class="controls-left">
+      <label class="checkbox-arrets">
+        <input type="checkbox" id="chk-ignorer-arrets" />
+        Ignorer les sections à vitesse nulle (supprimer la durée des arrêts)
+      </label>
+      <span id="lbl-duree-arrets"></span>
+    </div>
+    <span id="lbl-compteur">0 trace GPX chargée</span>
+  </header>
+
+  <main>
+    <aside>
+      <div id="drop-zone" title="Cliquez ou glissez vos fichiers .gpx">
+        <strong>Glissez-déposez vos fichiers .gpx</strong>
+        ou cliquez pour sélectionner
+        <input type="file" id="file-input" accept=".gpx" multiple hidden />
+      </div>
+
+      <div class="global-actions">
+        <button type="button" id="btn-tout-cocher">Tout cocher</button>
+        <button type="button" id="btn-tout-decocher">Tout décocher</button>
+        <button type="button" id="btn-vider">Vider</button>
+      </div>
+
+      <div id="liste-traces"></div>
+    </aside>
+
+    <div class="graph-container" id="graph-container">
+      <canvas id="graph-canvas"></canvas>
+      <div id="tooltip"></div>
+    </div>
+  </main>
+
+  <script>
+    // Seuil de vitesse (en m/s) en dessous duquel on considère qu'il y a un arrêt (~0,5 km/h)
+    const SEUIL_VITESSE_ARRET_MS = 0.15;
+
+    // Palette de couleurs distinctes attribuées de façon fixe à chaque trace
+    const PALETTE_COULEURS = [
+      "#1f77b4", "#ff7f0e", "#2ca02c", "#d62728", "#9467bd",
+      "#8c564b", "#e377c2", "#17becf", "#bcbd22", "#393b79",
+      "#ad494a", "#637939", "#ce6dbd", "#8c6d31", "#7b4173"
+    ];
+
+    const tracesGpx = [];
+    let courbesActives = [];
+    let pointSurvolActif = null;
+    let compteurCouleur = 0;
+
+    const canvas = document.getElementById("graph-canvas");
+    const ctx = canvas.getContext("2d");
+    const tooltip = document.getElementById("tooltip");
+    const chkIgnorerArrets = document.getElementById("chk-ignorer-arrets");
+    const lblDureeArrets = document.getElementById("lbl-duree-arrets");
+    const lblCompteur = document.getElementById("lbl-compteur");
+    const listeTracesEl = document.getElementById("liste-traces");
+    const dropZone = document.getElementById("drop-zone");
+    const fileInput = document.getElementById("file-input");
+    const overlayDrop = document.getElementById("overlay-drop");
+
+    function haversine(lat1, lon1, lat2, lon2) {
+      const R = 6371000.0;
+      const toRad = (deg) => (deg * Math.PI) / 180.0;
+      const phi1 = toRad(lat1);
+      const phi2 = toRad(lat2);
+      const dphi = toRad(lat2 - lat1);
+      const dlambda = toRad(lon2 - lon1);
+
+      const a =
+        Math.sin(dphi / 2) ** 2 +
+        Math.cos(phi1) * Math.cos(phi2) * Math.sin(dlambda / 2) ** 2;
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      return R * c;
+    }
+
+    function formaterDuree(secondes) {
+      const s = Math.max(0, Math.round(secondes));
+      const h = Math.floor(s / 3600);
+      const m = Math.floor((s % 3600) / 60);
+      const sec = s % 60;
+      return (
+        String(h).padStart(2, "0") + ":" +
+        String(m).padStart(2, "0") + ":" +
+        String(sec).padStart(2, "0")
+      );
+    }
+
+    function formaterDateFR(dateObj) {
+      return dateObj.toLocaleDateString("fr-FR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric"
+      });
+    }
+
+    function formaterDateHeureFR(dateObj) {
+      return (
+        formaterDateFR(dateObj) +
+        " " +
+        dateObj.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
+      );
+    }
+
+    function parserContenuGPX(xmlText, nomFichier) {
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(xmlText, "application/xml");
+      if (xmlDoc.querySelector("parsererror")) {
+        throw new Error("Fichier XML/GPX invalide.");
+      }
+
+      let nomTrace = nomFichier.replace(/\.gpx$/i, "");
+      const nameEls = xmlDoc.getElementsByTagNameNS("*", "name");
+      for (const el of nameEls) {
+        if (el.textContent && el.textContent.trim()) {
+          nomTrace = el.textContent.trim();
+          break;
+        }
+      }
+
+      const trkpts = [
+        ...xmlDoc.getElementsByTagNameNS("*", "trkpt"),
+        ...xmlDoc.getElementsByTagNameNS("*", "rtept")
+      ];
+
+      const points = [];
+      for (const pt of trkpts) {
+        const lat = parseFloat(pt.getAttribute("lat"));
+        const lon = parseFloat(pt.getAttribute("lon"));
+        if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+
+        const timeEl = pt.getElementsByTagNameNS("*", "time")[0];
+        if (!timeEl || !timeEl.textContent) continue;
+
+        const dateObj = new Date(timeEl.textContent.trim());
+        if (!Number.isNaN(dateObj.getTime()) && dateObj.getUTCFullYear() >= 1990) {
+          points.push({ time: dateObj.getTime(), date: dateObj, lat, lon });
+        }
+      }
+
+      points.sort((a, b) => a.time - b.time);
+      return { nom: nomTrace, points };
+    }
+
+    function calculerSerie(points, ignorerArrets) {
+      if (!points || points.length < 2) {
+        return { temps: [], distances: [], vitesses: [], dureeArretsSec: 0 };
+      }
+
+      const t0 = points[0].time;
+      const temps = [0];
+      const distances = [0];
+      const vitesses = [0];
+
+      let distanceCumuleeM = 0;
+      let dureeArretsMs = 0;
+
+      for (let i = 1; i < points.length; i++) {
+        const prev = points[i - 1];
+        const curr = points[i];
+
+        const dtMs = curr.time - prev.time;
+        const dtSec = dtMs / 1000.0;
+        if (dtSec <= 0) continue;
+
+        const distM = haversine(prev.lat, prev.lon, curr.lat, curr.lon);
+        const vitesseMs = distM / dtSec;
+
+        if (vitesseMs < SEUIL_VITESSE_ARRET_MS) {
+          dureeArretsMs += dtMs;
+          if (ignorerArrets) continue;
+        }
+
+        distanceCumuleeM += distM;
+        const tAfficheMs = curr.time - (ignorerArrets ? dureeArretsMs : 0);
+
+        temps.push((tAfficheMs - t0) / 1000.0);
+        distances.push(distanceCumuleeM / 1000.0);
+        vitesses.push(vitesseMs * 3.6);
+      }
+
+      if (vitesses.length > 1) {
+        vitesses[0] = vitesses[1];
+      }
+
+      return {
+        temps,
+        distances,
+        vitesses,
+        dureeArretsSec: dureeArretsMs / 1000.0
+      };
+    }
+
+    async function chargerFichiers(fileList) {
+      const fichiersGpx = Array.from(fileList).filter((f) =>
+        f.name.toLowerCase().endsWith(".gpx")
+      );
+      if (fichiersGpx.length === 0) return;
+
+      for (const file of fichiersGpx) {
+        try {
+          const contenu = await file.text();
+          const { nom, points } = parserContenuGPX(contenu, file.name);
+          if (points.length >= 2) {
+            const couleur = PALETTE_COULEURS[compteurCouleur % PALETTE_COULEURS.length];
+            compteurCouleur++;
+            tracesGpx.push({
+              id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now() + Math.random()),
+              nom,
+              fichier: file.name,
+              points,
+              couleur,
+              visible: true
+            });
+          }
+        } catch (err) {
+          alert(`Erreur lors de la lecture de ${file.name} : ${err.message}`);
+        }
+      }
+
+      rafraichirListeTraces();
+      dessinerGraphe();
+    }
+
+    function rafraichirListeTraces() {
+      lblCompteur.textContent = `${tracesGpx.length} trace(s) GPX chargée(s)`;
+      listeTracesEl.innerHTML = "";
+
+      tracesGpx.forEach((trace, index) => {
+        const item = document.createElement("label");
+        item.className = "trace-item";
+
+        const pastille = document.createElement("span");
+        pastille.className = "pastille";
+        pastille.style.backgroundColor = trace.couleur;
+
+        const chk = document.createElement("input");
+        chk.type = "checkbox";
+        chk.checked = trace.visible;
+        chk.style.accentColor = trace.couleur;
+        chk.addEventListener("change", () => {
+          trace.visible = chk.checked;
+          dessinerGraphe();
+        });
+
+        const texte = document.createElement("span");
+        texte.className = "trace-label";
+        texte.style.color = trace.couleur;
+        texte.textContent = `${trace.nom} (${formaterDateFR(trace.points[0].date)})`;
+
+        const btnSuppr = document.createElement("button");
+        btnSuppr.type = "button";
+        btnSuppr.className = "btn-suppr";
+        btnSuppr.title = "Retirer cette trace";
+        btnSuppr.textContent = "×";
+        btnSuppr.addEventListener("click", (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          tracesGpx.splice(index, 1);
+          rafraichirListeTraces();
+          dessinerGraphe();
+        });
+
+        item.append(pastille, chk, texte, btnSuppr);
+        listeTracesEl.appendChild(item);
+      });
+    }
+
+    function calculerPasGraduations(maxVal, cibleGraduations) {
+      if (maxVal <= 0) return 1;
+      const brut = maxVal / cibleGraduations;
+      const puissance = Math.pow(10, Math.floor(Math.log10(brut)));
+      const reste = brut / puissance;
+      let pas;
+      if (reste <= 1) pas = 1;
+      else if (reste <= 2) pas = 2;
+      else if (reste <= 5) pas = 5;
+      else pas = 10;
+      return pas * puissance;
+    }
+
+    function calculerPasTemps(maxSec) {
+      const paliers = [
+        10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 14400, 28800, 86400
+      ];
+      for (const p of paliers) {
+        if (maxSec / p <= 10) return p;
+      }
+      return Math.ceil(maxSec / 10 / 3600) * 3600;
+    }
+
+    function dessinerGraphe() {
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+      const largeur = rect.width;
+      const hauteur = rect.height;
+      ctx.clearRect(0, 0, largeur, hauteur);
+
+      const ignorer = chkIgnorerArrets.checked;
+      courbesActives = [];
+      let totalArretsSec = 0;
+
+      for (const trace of tracesGpx) {
+        if (!trace.visible) continue;
+        const serie = calculerSerie(trace.points, ignorer);
+        if (serie.temps.length < 2) continue;
+
+        totalArretsSec += serie.dureeArretsSec;
+        courbesActives.push({
+          nom: trace.nom,
+          dateDepart: formaterDateHeureFR(trace.points[0].date),
+          couleur: trace.couleur,
+          temps: serie.temps,
+          distances: serie.distances,
+          vitesses: serie.vitesses,
+          dureeArretsSec: serie.dureeArretsSec,
+          coordsPixels: []
+        });
+      }
+
+      if (ignorer && courbesActives.length > 0) {
+        lblDureeArrets.textContent = `Durée totale des arrêts ignorés : ${formaterDuree(totalArretsSec)}`;
+      } else {
+        lblDureeArrets.textContent = "";
+      }
+
+      if (courbesActives.length === 0) {
+        ctx.fillStyle = "#6b7280";
+        ctx.font = "15px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        const msg =
+          tracesGpx.length === 0
+            ? "Glissez-déposez un ou plusieurs fichiers .gpx pour afficher les traces."
+            : "Aucune trace sélectionnée.";
+        ctx.fillText(msg, largeur / 2, hauteur / 2);
+        return;
+      }
+
+      // Bornes des axes (avec marge à droite pour les libellés en bout de courbe)
+      let maxTemps = 0;
+      let maxDist = 0;
+      for (const c of courbesActives) {
+        const tFin = c.temps[c.temps.length - 1];
+        const dFin = c.distances[c.distances.length - 1];
+        if (tFin > maxTemps) maxTemps = tFin;
+        if (dFin > maxDist) maxDist = dFin;
+      }
+      if (maxTemps <= 0) maxTemps = 60;
+      if (maxDist <= 0) maxDist = 1;
+
+      const xMax = maxTemps * 1.18;
+      const yMax = maxDist * 1.08;
+
+      const marge = { top: 44, right: 25, bottom: 54, left: 68 };
+      const plotW = Math.max(50, largeur - marge.left - marge.right);
+      const plotH = Math.max(50, hauteur - marge.top - marge.bottom);
+
+      const toX = (t) => marge.left + (t / xMax) * plotW;
+      const toY = (d) => marge.top + plotH - (d / yMax) * plotH;
+
+      // Titre du graphique
+      ctx.fillStyle = "#111827";
+      ctx.font = "bold 15px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Distance parcourue en fonction du temps" +
+          (ignorer ? " (hors arrêts)" : " (temps réel)"),
+        marge.left + plotW / 2,
+        24
+      );
+
+      // Grille et graduations Y (Distance)
+      const pasY = calculerPasGraduations(yMax, 6);
+      ctx.font = "12px sans-serif";
+      ctx.textAlign = "right";
+      ctx.textBaseline = "middle";
+
+      for (let val = 0; val <= yMax; val += pasY) {
+        const py = toY(val);
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(marge.left, py);
+        ctx.lineTo(marge.left + plotW, py);
+        ctx.stroke();
+
+        ctx.fillStyle = "#4b5563";
+        ctx.fillText(val.toFixed(pasY < 1 ? 1 : 0), marge.left - 8, py);
+      }
+
+      // Grille et graduations X (Temps écoulé)
+      const pasX = calculerPasTemps(xMax);
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+
+      for (let t = 0; t <= xMax; t += pasX) {
+        const px = toX(t);
+        ctx.strokeStyle = "#e5e7eb";
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(px, marge.top);
+        ctx.lineTo(px, marge.top + plotH);
+        ctx.stroke();
+
+        ctx.fillStyle = "#4b5563";
+        ctx.fillText(formaterDuree(t), px, marge.top + plotH + 8);
+      }
+      ctx.setLineDash([]);
+
+      // Cadre des axes
+      ctx.strokeStyle = "#9ca3af";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(marge.left, marge.top, plotW, plotH);
+
+      // Libellés des axes
+      ctx.fillStyle = "#1f2937";
+      ctx.font = "bold 12px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(
+        "Temps écoulé depuis le départ (HH:MM:SS)",
+        marge.left + plotW / 2,
+        hauteur - 16
+      );
+
+      ctx.save();
+      ctx.translate(18, marge.top + plotH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillText("Distance parcourue (km)", 0, 0);
+      ctx.restore();
+
+      // Tracé des courbes et libellés en bout de trace
+      for (const c of courbesActives) {
+        ctx.strokeStyle = c.couleur;
+        ctx.lineWidth = 2.4;
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+
+        c.coordsPixels = [];
+        for (let i = 0; i < c.temps.length; i++) {
+          const px = toX(c.temps[i]);
+          const py = toY(c.distances[i]);
+          c.coordsPixels.push({ x: px, y: py });
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+
+        // Libellé associé à la fin de chaque courbe
+        const dernier = c.coordsPixels[c.coordsPixels.length - 1];
+        const distFinale = c.distances[c.distances.length - 1];
+        const texteBout = ignorer
+          ? `${c.nom} (${distFinale.toFixed(2)} km, arrêts ${formaterDuree(c.dureeArretsSec)})`
+          : `${c.nom} (${distFinale.toFixed(2)} km)`;
+
+        ctx.fillStyle = c.couleur;
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(texteBout, dernier.x + 6, dernier.y);
+      }
+
+      // Légende en haut à gauche du graphe
+      const legendeX = marge.left + 12;
+      const legendeY = marge.top + 12;
+      const ligneH = 18;
+      ctx.font = "11px sans-serif";
+      let maxLegendeW = 120;
+      const lignesLegende = courbesActives.map((c) => {
+        const txt = ignorer
+          ? `${c.nom} [${c.dateDepart}] — arrêts : ${formaterDuree(c.dureeArretsSec)}`
+          : `${c.nom} [${c.dateDepart}]`;
+        maxLegendeW = Math.max(maxLegendeW, ctx.measureText(txt).width + 28);
+        return { couleur: c.couleur, texte: txt };
+      });
+
+      ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+      ctx.strokeStyle = "#d1d5db";
+      ctx.lineWidth = 1;
+      ctx.fillRect(legendeX, legendeY, maxLegendeW, lignesLegende.length * ligneH + 10);
+      ctx.strokeRect(legendeX, legendeY, maxLegendeW, lignesLegende.length * ligneH + 10);
+
+      lignesLegende.forEach((item, idx) => {
+        const y = legendeY + 13 + idx * ligneH;
+        ctx.strokeStyle = item.couleur;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(legendeX + 8, y);
+        ctx.lineTo(legendeX + 22, y);
+        ctx.stroke();
+
+        ctx.fillStyle = "#1f2937";
+        ctx.textAlign = "left";
+        ctx.textBaseline = "middle";
+        ctx.fillText(item.texte, legendeX + 28, y);
+      });
+
+      // Point de survol actif
+      if (pointSurvolActif) {
+        ctx.fillStyle = pointSurvolActif.couleur;
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(pointSurvolActif.px, pointSurvolActif.py, 5.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Survol de la souris sur les courbes
+    canvas.addEventListener("mousemove", (e) => {
+      if (courbesActives.length === 0) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+
+      let meilleureDist = 14; // Rayon de détection en pixels
+      let match = null;
+
+      for (const c of courbesActives) {
+        for (let i = 0; i < c.coordsPixels.length; i++) {
+          const pt = c.coordsPixels[i];
+          const d = Math.hypot(pt.x - mouseX, pt.y - mouseY);
+          if (d < meilleureDist) {
+            meilleureDist = d;
+            match = {
+              courbe: c,
+              idx: i,
+              px: pt.x,
+              py: pt.y
+            };
+          }
+        }
+      }
+
+      if (match) {
+        const { courbe, idx, px, py } = match;
+        const tVal = courbe.temps[idx];
+        const dVal = courbe.distances[idx];
+        const vVal = courbe.vitesses[idx];
+
+        pointSurvolActif = { px, py, couleur: courbe.couleur };
+        dessinerGraphe();
+
+        tooltip.style.display = "block";
+        tooltip.style.borderColor = courbe.couleur;
+        tooltip.innerHTML =
+          `<strong style="color:${courbe.couleur}">${courbe.nom}</strong><br>` +
+          `Temps : <strong>${formaterDuree(tVal)}</strong> | Dist. : <strong>${dVal.toFixed(2)} km</strong><br>` +
+          `Vitesse : <strong>${vVal.toFixed(1)} km/h</strong>`;
+
+        const tipW = tooltip.offsetWidth;
+        const tipH = tooltip.offsetHeight;
+        const left = px + 14 + tipW > rect.width ? px - tipW - 14 : px + 14;
+        const top = py - tipH - 12 < 0 ? py + 14 : py - tipH - 12;
+
+        tooltip.style.left = `${Math.max(4, left)}px`;
+        tooltip.style.top = `${Math.max(4, top)}px`;
+      } else if (pointSurvolActif) {
+        pointSurvolActif = null;
+        tooltip.style.display = "none";
+        dessinerGraphe();
+      }
+    });
+
+    canvas.addEventListener("mouseleave", () => {
+      if (pointSurvolActif) {
+        pointSurvolActif = null;
+        tooltip.style.display = "none";
+        dessinerGraphe();
+      }
+    });
+
+    // Événements de contrôle
+    chkIgnorerArrets.addEventListener("change", () => {
+      pointSurvolActif = null;
+      tooltip.style.display = "none";
+      dessinerGraphe();
+    });
+
+    document.getElementById("btn-tout-cocher").addEventListener("click", () => {
+      tracesGpx.forEach((t) => (t.visible = true));
+      rafraichirListeTraces();
+      dessinerGraphe();
+    });
+
+    document.getElementById("btn-tout-decocher").addEventListener("click", () => {
+      tracesGpx.forEach((t) => (t.visible = false));
+      rafraichirListeTraces();
+      dessinerGraphe();
+    });
+
+    document.getElementById("btn-vider").addEventListener("click", () => {
+      tracesGpx.length = 0;
+      compteurCouleur = 0;
+      pointSurvolActif = null;
+      tooltip.style.display = "none";
+      rafraichirListeTraces();
+      dessinerGraphe();
+    });
+
+    // Glisser-déposer (sur la zone dédiée et sur toute la fenêtre du navigateur)
+    dropZone.addEventListener("click", () => fileInput.click());
+    fileInput.addEventListener("change", (e) => {
+      chargerFichiers(e.target.files);
+      fileInput.value = "";
+    });
+
+    dropZone.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      dropZone.classList.add("dragover");
+    });
+
+    dropZone.addEventListener("dragleave", () => {
+      dropZone.classList.remove("dragover");
+    });
+
+    dropZone.addEventListener("drop", (e) => {
+      e.preventDefault();
+      dropZone.classList.remove("dragover");
+      chargerFichiers(e.dataTransfer.files);
+    });
+
+    let compteurDragFenetre = 0;
+    window.addEventListener("dragenter", (e) => {
+      e.preventDefault();
+      compteurDragFenetre++;
+      overlayDrop.style.display = "flex";
+    });
+
+    window.addEventListener("dragover", (e) => {
+      e.preventDefault();
+    });
+
+    window.addEventListener("dragleave", () => {
+      compteurDragFenetre--;
+      if (compteurDragFenetre <= 0) {
+        compteurDragFenetre = 0;
+        overlayDrop.style.display = "none";
+      }
+    });
+
+    window.addEventListener("drop", (e) => {
+      e.preventDefault();
+      compteurDragFenetre = 0;
+      overlayDrop.style.display = "none";
+      if (e.target !== dropZone && !dropZone.contains(e.target)) {
+        chargerFichiers(e.dataTransfer.files);
+      }
+    });
+
+    window.addEventListener("resize", dessinerGraphe);
+    dessinerGraphe();
+  </script>
+</body>
+</html>
